@@ -6,13 +6,34 @@ A small native Windows client for Spotify, written in Rust. The music moves a li
 
 ## Download
 
-Get `Dashify.exe` from [Releases](../../releases/latest). It's one file of about 2.6 MB with nothing to install, made for Windows 11. It isn't signed, so Windows may ask before it opens the first time.
+Get `Dashify.exe` from [Releases](../../releases/latest). It's one file of about 2.6 MB with nothing to install.
 
-To look around before setting anything up, choose **Look around first**. That is a demo library with invented artists and generated music.
+The app isn't signed, so Windows may show **Windows protected your PC** the first time. If you downloaded it from this page, choose **More info**, then **Run anyway**. You can also [build it yourself](#building).
+
+**Just looking?** Choose **Look around first** when it opens. That is a demo with invented artists and generated music, and it needs no account.
+
+## What you need
+
+| | |
+| --- | --- |
+| **Windows 11** | What Dashify is made for |
+| **Spotify Premium** | Needed for everything except the demo |
+| **Your own Spotify Client ID** | Free from Spotify's developer dashboard. Dashify walks you through it |
+| **Soloist and its API key** | Only to play sound on this PC. Both come from Spotify |
+| **A Claude API key** | Optional, for daily picks. Billed separately by Anthropic |
+
+Everyone uses their own Client ID and keys. They stay on your PC, and you shouldn't share them.
+
+## Setup overview
+
+1. **Open Dashify** and choose **Connect Spotify**.
+2. **[Sign in](#1-sign-in-to-spotify):** create a free app on Spotify's developer dashboard, paste its Client ID into Dashify, and sign in.
+3. **[Choose where sound comes out](#2-choose-where-sound-comes-out):** add Soloist and its key, then pick **Dashify** once in Spotify's own app to link this PC. Or skip Soloist and control Spotify on another device.
+4. **[Turn on daily picks](#3-daily-picks-from-claude)** if you want them: paste a Claude API key and name some music you love.
+
+You only do this once, apart from signing in again every 180 days and downloading a new Soloist every 90. The details for each step are below.
 
 ## Setting up
-
-You need Spotify Premium. Everyone sets up their own Spotify app and keys, which stay on their own PC. Don't share yours.
 
 ### 1. Sign in to Spotify
 
