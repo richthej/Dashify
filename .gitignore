@@ -1,0 +1,8 @@
+/target
+*.pdb
+*.exe
+
+# Never publish keys, sign-ins or logs.
+*.log
+.env*
+/soloist*/
