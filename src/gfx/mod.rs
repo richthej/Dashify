@@ -202,6 +202,9 @@ pub struct Gfx {
     pub adapter: String,
 }
 
+#[cfg(test)]
+thread_local!(pub static DRAW_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
 impl Gfx {
     pub fn new(hwnd: Option<HWND>, w: u32, h: u32) -> Result<Self> {
         unsafe {
@@ -469,11 +472,12 @@ impl Gfx {
 
     pub fn render(&mut self, s: &Scene) -> Result<()> {
         // Build servers have no graphics card, and drawing thousands of test frames in software would take
-        // them half an hour. The interface still runs every frame; one in 24 is drawn.
+        // them half an hour. The interface still runs every frame; one in 200 is drawn, or all for a test that
+        // looks at the pixels.
         #[cfg(test)]
-        if self.adapter.contains("Basic Render") {
+        if self.adapter.contains("Basic Render") && !DRAW_ALL.get() {
             thread_local!(static FRAME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
-            if FRAME.replace(FRAME.get() + 1) % 24 != 0 { return Ok(()) }
+            if FRAME.replace(FRAME.get() + 1) % 200 != 0 { return Ok(()) }
         }
         let scale = s.cb.scale;
         self.ensure(scale, s.viz_scale)?;

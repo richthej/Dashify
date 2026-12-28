@@ -792,6 +792,7 @@ fn the_interface_works_by_mouse_and_keyboard() {
 
 #[test]
 fn every_layer_reaches_the_screen() {
+    crate::gfx::DRAW_ALL.set(true);
     let mut r = Rig(Shell::new(App::with_http(quiet(), true, Http::new("http://127.0.0.1:1", "http://127.0.0.1:1"))));
     r.0.app.enter_demo();
     for _ in 0..40 {
