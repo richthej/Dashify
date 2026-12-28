@@ -170,11 +170,13 @@ fn signed_in(m: &Mock) -> App {
     a.start(false);
     a
 }
+/// Only a guard against hanging: a busy build server can be many times slower than a PC.
+const PATIENCE: Duration = Duration::from_secs(40);
 #[track_caller]
 fn until(a: &mut App, what: &str, f: impl Fn(&App) -> bool) {
     let t = Instant::now();
     while !f(a) {
-        assert!(t.elapsed() < Duration::from_secs(8), "timed out waiting for: {what}");
+        assert!(t.elapsed() < PATIENCE, "timed out waiting for: {what}");
         a.update(true);
         std::thread::sleep(Duration::from_millis(3));
     }
@@ -473,7 +475,7 @@ fn a_song_waits_until_this_pc_is_linked() {
     let asked = m.count("GET", "/me/player/devices");
     let t0 = Instant::now();
     while m.count("GET", "/me/player/devices") == asked {
-        assert!(t0.elapsed() < Duration::from_secs(8), "the open list never looked again");
+        assert!(t0.elapsed() < PATIENCE, "the open list never looked again");
         a.update(true);
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -1139,7 +1141,7 @@ fn setting_up_claude_is_guided() {
     r.key(ui::Key::Enter, false);
     let t = Instant::now();
     while !r.0.app.has_key() {
-        assert!(t.elapsed() < Duration::from_secs(5));
+        assert!(t.elapsed() < PATIENCE);
         r.run(1, win::AWAY);
     }
     r.run(30, win::AWAY);
@@ -1154,7 +1156,7 @@ fn setting_up_claude_is_guided() {
     go.send(()).unwrap();
     let t = Instant::now();
     while r.0.app.picking {
-        assert!(t.elapsed() < Duration::from_secs(5));
+        assert!(t.elapsed() < PATIENCE);
         r.run(1, win::AWAY);
     }
     r.run(10, win::AWAY);
@@ -1371,9 +1373,9 @@ fn playlist_search_reaches_past_what_is_loaded() {
     r.typed("mix 729");
     until(&mut r.0.app, "one more page", |a| !a.playlists.busy);
     assert!(!r.sees("No playlist has that name."), "it doesn't give up before everything is loaded");
-    for _ in 0..200 {
+    let t = Instant::now();
+    while !r.sees("Mix 729") && t.elapsed() < PATIENCE {
         r.run(1, win::AWAY);
-        if r.sees("Mix 729") { break }
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(r.sees("Mix 729"));
