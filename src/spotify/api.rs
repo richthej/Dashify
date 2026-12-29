@@ -4,6 +4,7 @@
 use super::auth::{self, Tokens};
 use crate::model::*;
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -80,6 +81,10 @@ impl Http {
     }
     pub fn signed_in(&self) -> bool {
         self.tokens.lock().unwrap().is_some()
+    }
+    /// Whether this sign-in may change playlists.
+    pub fn edits_lists(&self) -> bool {
+        self.tokens.lock().unwrap().as_ref().is_some_and(Tokens::edits_lists)
     }
     #[cfg(test)]
     pub fn adopt(&self, t: Tokens) {
@@ -188,6 +193,16 @@ impl Http {
         let v = self.get(&format!("/me/playlists?limit=50&offset={}", num(at)))?;
         Ok(page(&v, |p| playlist(p, me)))
     }
+    /// A few liked songs from anywhere in the library, without loading the rest.
+    pub fn lucky(&self, total: u32, n: usize) -> Res<Vec<Track>> {
+        let mut o: Vec<Track> = vec![];
+        for _ in 0..n {
+            let v = self.get(&format!("/me/tracks?limit=1&offset={}", crate::run::random() % total.max(1) as u64))?;
+            o.extend(list(&v["items"], |i| track(&i["track"], None)).into_iter().filter(|t| !t.local));
+        }
+        o.dedup_by(|a, b| a.uri == b.uri);
+        Ok(o)
+    }
     pub fn liked(&self, at: &str) -> Res<Page<Track>> {
         let v = self.get(&format!("/me/tracks?limit=50&offset={}", num(at)))?;
         Ok(page(&v, |i| track(&i["track"], None)))
@@ -265,6 +280,35 @@ impl Http {
         }
         Ok(None)
     }
+    /// Every song in a playlist, or `None` if Spotify doesn't say which they are.
+    pub fn members(&self, id: &str) -> Res<Option<HashSet<String>>> {
+        let mut o = HashSet::new();
+        for n in 0..110 {
+            let v = self.get(&format!("/playlists/{}/items?limit=100&offset={}&additional_types=track&fields=next,items(item(uri),track(uri))", enc(id), n * 100))?;
+            let rows = v["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let had = o.len();
+            o.extend(rows.iter().filter_map(|i| i["item"]["uri"].as_str().or(i["track"]["uri"].as_str())).map(str::to_string));
+            if !rows.is_empty() && n == 0 && o.len() == had { return Ok(None) }
+            if v["next"].is_null() { return Ok(Some(o)) }
+        }
+        Ok(None)
+    }
+    /// Puts a song into a playlist, at the end unless a place is given.
+    pub fn enlist(&self, id: &str, uri: &str, at: Option<usize>) -> Res<()> {
+        let mut b = json!({ "uris": [uri] });
+        if let Some(i) = at { b["position"] = json!(i) }
+        self.call("POST", &format!("/playlists/{}/items", enc(id)), Some(b)).map(|_| ())
+    }
+    /// Takes a song out of a playlist, every copy of it.
+    pub fn unlist(&self, id: &str, uri: &str) -> Res<()> {
+        self.call("DELETE", &format!("/playlists/{}/items", enc(id)), Some(json!({ "items": [{ "uri": uri }] }))).map(|_| ())
+    }
+    pub fn new_list(&self, name: &str, me: &str) -> Res<Card> {
+        let v = self.call("POST", "/me/playlists", Some(json!({ "name": name, "description": "", "public": false, "collaborative": false })))?;
+        let mut c = playlist(&v, me).ok_or(ApiError::Other("Spotify made the playlist but didn't say which it is".into()))?;
+        c.mine = true;
+        Ok(c)
+    }
     pub fn contains(&self, uris: &[String]) -> Res<Vec<bool>> {
         let v = self.get(&format!("/me/library/contains?uris={}", enc(&uris.join(","))))?;
         Ok(v.as_array().map(|a| a.iter().map(|b| b.as_bool().unwrap_or(false)).collect()).unwrap_or_default())
@@ -303,10 +347,14 @@ impl Http {
         o.push(Heard::Context(text(&v["context"]["uri"])));
         Ok(o)
     }
+    pub fn enqueue(&self, uri: &str) -> Res<()> {
+        self.transport("POST", &format!("queue?uri={}", enc(uri)))
+    }
     pub fn queue(&self) -> Res<Vec<Track>> {
         Ok(list(&self.get("/me/player/queue")?["queue"], |t| track(t, None)))
     }
-    pub fn play(&self, device: Option<&str>, context: Option<&str>, uris: &[String], at: Option<&str>) -> Res<()> {
+    /// Starts `context` or `uris` at `ms` into the first song.
+    pub fn play(&self, device: Option<&str>, context: Option<&str>, uris: &[String], at: Option<&str>, ms: u32) -> Res<()> {
         let q = device.map(|d| format!("?device_id={}", enc(d))).unwrap_or_default();
         let mut b = json!({});
         if let Some(c) = context {
@@ -317,7 +365,14 @@ impl Http {
         if let Some(a) = at {
             b["offset"] = json!({ "uri": a });
         }
+        if ms > 0 {
+            b["position_ms"] = ms.into();
+        }
         self.call("PUT", &format!("/me/player/play{q}"), Some(b)).map(|_| ())
+    }
+    /// Turns Spotify's own shuffle on or off. A device that isn't playing yet may refuse, which is no reason not to play.
+    pub fn mix(&self, on: bool, device: Option<&str>) {
+        let _ = self.transport("PUT", &format!("shuffle?state={on}{}", device.map(|d| format!("&device_id={}", enc(d))).unwrap_or_default()));
     }
     pub fn transfer(&self, device: &str, play: bool) -> Res<()> {
         self.call("PUT", "/me/player", Some(json!({ "device_ids": [device], "play": play }))).map(|_| ())

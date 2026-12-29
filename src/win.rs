@@ -200,8 +200,22 @@ pub fn refresh_hz() -> u32 {
 pub fn title(s: &str) {
     unsafe { let _ = SetWindowTextW(hwnd(), &HSTRING::from(s)); }
 }
+#[cfg(test)]
+thread_local!(
+    /// What tests would have opened in another app or put on the clipboard.
+    pub static SENT: RefCell<Vec<String>> = const { RefCell::new(vec![]) }
+);
 pub fn open(url: &str) {
+    #[cfg(test)]
+    return SENT.with(|s| s.borrow_mut().push(url.into()));
+    #[cfg(not(test))]
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL); }
+}
+/// Whether an app is installed that opens addresses like `name:something`.
+pub fn has_app(name: &str) -> bool {
+    let mut n = 0;
+    unsafe { let _ = AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, &HSTRING::from(name), None, None, &mut n); }
+    n > 1
 }
 /// Places the IME candidate window next to the caret.
 pub fn caret(x: f32, y: f32) {
@@ -216,8 +230,20 @@ pub fn caret(x: f32, y: f32) {
     }
 }
 
+/// Waits until a connection has something to read, or has ended.
+pub fn readable(s: &std::net::TcpStream, t: std::time::Duration) -> bool {
+    use std::os::windows::io::AsRawSocket;
+    use windows::Win32::Networking::WinSock::{POLLIN, SOCKET, WSAPOLLFD, WSAPoll};
+    let mut p = WSAPOLLFD { fd: SOCKET(s.as_raw_socket() as usize), events: POLLIN, revents: Default::default() };
+    // On failure the read itself tells what is wrong.
+    unsafe { WSAPoll(&mut p, 1, t.as_millis() as i32) != 0 }
+}
+
 const CF_UNICODETEXT: u32 = 13;
 pub fn copy(s: &str) {
+    #[cfg(test)]
+    return SENT.with(|v| v.borrow_mut().push(s.into()));
+    #[cfg(not(test))]
     unsafe {
         if OpenClipboard(Some(hwnd())).is_err() {
             return;

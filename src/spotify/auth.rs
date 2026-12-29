@@ -17,7 +17,7 @@ pub const REDIRECT: &str = "http://127.0.0.1:8898/callback";
 const PORT: u16 = 8898;
 const SCOPES: &str = "user-library-read user-library-modify playlist-read-private playlist-read-collaborative \
 user-follow-read user-follow-modify user-top-read user-read-recently-played user-read-playback-state \
-user-modify-playback-state user-read-currently-playing";
+user-modify-playback-state user-read-currently-playing playlist-modify-public playlist-modify-private";
 
 #[derive(Clone, Default)]
 pub struct Tokens {
@@ -26,6 +26,13 @@ pub struct Tokens {
     pub refresh: String,
     /// Unix seconds
     pub expires: u64,
+    /// What Spotify allowed, separated by spaces. Empty for a sign-in saved before this was kept.
+    pub scope: String,
+}
+impl Tokens {
+    pub fn edits_lists(&self) -> bool {
+        ["playlist-modify-public", "playlist-modify-private"].iter().all(|s| self.scope.split(' ').any(|x| x == *s))
+    }
 }
 
 pub fn now() -> u64 {
@@ -95,31 +102,32 @@ pub fn unseal(at: PathBuf) -> Option<String> {
 }
 
 pub fn save(t: &Tokens) {
-    seal(store(), &json!({ "client_id": t.client_id, "access": t.access, "refresh": t.refresh, "expires": t.expires }).to_string());
+    seal(store(), &json!({ "client_id": t.client_id, "access": t.access, "refresh": t.refresh, "expires": t.expires, "scope": t.scope }).to_string());
 }
 pub fn load() -> Option<Tokens> {
     let v: Value = serde_json::from_str(&unseal(store())?).ok()?;
     let s = |k: &str| v[k].as_str().map(str::to_string);
-    Some(Tokens { client_id: s("client_id")?, access: s("access")?, refresh: s("refresh")?, expires: v["expires"].as_u64()? })
+    Some(Tokens { client_id: s("client_id")?, access: s("access")?, refresh: s("refresh")?, expires: v["expires"].as_u64()?, scope: s("scope").unwrap_or_default() })
 }
 pub fn forget() {
     let _ = std::fs::remove_file(store());
 }
 
-fn take(v: &Value, client_id: &str, old_refresh: &str) -> std::result::Result<Tokens, ApiError> {
+fn take(v: &Value, client_id: &str, old: Option<&Tokens>) -> std::result::Result<Tokens, ApiError> {
     let access = v["access_token"].as_str().ok_or(ApiError::Other("Spotify sent no access token".into()))?;
     Ok(Tokens {
         client_id: client_id.into(),
         access: access.into(),
         // Refresh tokens rotate only sometimes; keep the old one when no new one arrives.
-        refresh: v["refresh_token"].as_str().unwrap_or(old_refresh).into(),
+        refresh: v["refresh_token"].as_str().or(old.map(|t| t.refresh.as_str())).unwrap_or("").into(),
         expires: now() + v["expires_in"].as_u64().unwrap_or(3600),
+        scope: v["scope"].as_str().or(old.map(|t| t.scope.as_str())).unwrap_or("").into(),
     })
 }
 
 pub fn refresh(http: &Http, t: &Tokens) -> std::result::Result<Tokens, ApiError> {
     let v = http.token(&[("grant_type", "refresh_token"), ("refresh_token", &t.refresh), ("client_id", &t.client_id)])?;
-    take(&v, &t.client_id, &t.refresh)
+    take(&v, &t.client_id, Some(t))
 }
 
 pub struct Attempt {
@@ -177,17 +185,16 @@ pub fn finish(http: &Http, a: Attempt, cancel: &Arc<AtomicBool>) -> std::result:
         ]);
         let ok = r.is_ok();
         reply(&mut s, ok, if ok { "You're signed in. You can close this tab." } else { "Spotify did not accept the sign-in. Return to Dashify for details." });
-        return take(&r?, &a.client_id, "");
+        return take(&r?, &a.client_id, None);
     }
     Err(other("Sign-in timed out after five minutes"))
 }
 
 fn request_query(s: &mut TcpStream) -> Option<Vec<(String, String)>> {
     let _ = s.set_nonblocking(false);
-    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
     let mut b = vec![];
     let mut chunk = [0u8; 2048];
-    while b.len() < 16384 && !b.windows(4).any(|w| w == b"\r\n\r\n") {
+    while b.len() < 16384 && !b.windows(4).any(|w| w == b"\r\n\r\n") && crate::win::readable(s, Duration::from_secs(3)) {
         match s.read(&mut chunk) {
             Ok(n) if n > 0 => b.extend_from_slice(&chunk[..n]),
             _ => break,

@@ -27,7 +27,7 @@ pub fn of(artist: &str) -> u32 {
     if a < TABLE.len() / 8 && word(a * 2) == h { word(a * 2 + 1) } else { 0 }
 }
 /// A song is what its first artist with a known genre is.
-fn song(t: &Track, look: fn(&str) -> u32) -> u32 {
+pub fn song(t: &Track, look: fn(&str) -> u32) -> u32 {
     t.artists.iter().map(|a| look(&a.id)).find(|b| *b != 0).unwrap_or(1 << OTHER)
 }
 

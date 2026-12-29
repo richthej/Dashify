@@ -14,6 +14,7 @@ use tungstenite::{Message, WebSocket};
 
 pub const NAME: &str = "Dashify";
 pub const DOWNLOAD: &str = "https://developer.spotify.com/personal/documentation/soloist/reference/downloads-and-updates";
+pub const ANNOUNCED: usize = 10;
 pub const KEY_PAGE: &str = "https://developer.spotify.com/dashboard/soloist";
 const NO_WINDOW: u32 = 0x0800_0000;
 
@@ -135,6 +136,8 @@ impl Soloist {
     pub fn seek(&self, ms: u64) { self.cmd("seek", json!({ "position_ms": ms })) }
     pub fn volume(&self, v: u8) { self.cmd("set_volume", json!({ "volume": v.min(100) })) }
     pub fn shuffle(&self, on: bool) { self.cmd("set_shuffle", json!({ "enabled": on })) }
+    /// Soloist only announces the next `ANNOUNCED` songs by itself. This asks for all it knows.
+    pub fn queue(&self) { self.cmd("get_queue", json!({})) }
     pub fn enqueue(&self, uri: &str) { self.cmd("add_to_queue", json!({ "uri": uri })) }
     pub fn repeat(&self, r: Repeat) {
         // The order matters: Soloist wants the other flag cleared first.
@@ -251,13 +254,37 @@ fn exit_reason(code: Option<i32>) -> String {
     }
 }
 
+/// A connection that can be read for a moment at a time. The socket's own read timeout isn't safe for
+/// that: Windows may give up on a read just as data arrives, which loses it, breaks the connection
+/// or even writes to memory that is no longer the reader's. So this looks first, and reads what is there.
+pub struct Line {
+    s: TcpStream,
+    /// How long to wait for something, or without a limit.
+    pub wait: Option<Duration>,
+}
+impl Line {
+    pub fn new(s: TcpStream) -> Self {
+        Line { s, wait: None }
+    }
+}
+impl Read for Line {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        if let Some(t) = self.wait && !crate::win::readable(&self.s, t) { return Err(std::io::ErrorKind::WouldBlock.into()) }
+        self.s.read(b)
+    }
+}
+impl Write for Line {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> { self.s.write(b) }
+    fn flush(&mut self) -> std::io::Result<()> { self.s.flush() }
+}
+
 /// Relays commands and events until our side hangs up or the process ends.
 pub fn converse(port: u16, rx: &Receiver<Value>, on: &impl Fn(Status), mut ended: impl FnMut() -> Option<String>) -> Result<String, Box<dyn std::error::Error>> {
     let s = TcpStream::connect(("127.0.0.1", port))?;
     s.set_nodelay(true)?;
-    let (mut ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/"), s)?;
-    ws.get_ref().set_read_timeout(Some(Duration::from_millis(25)))?;
-    let send = |ws: &mut WebSocket<TcpStream>, v: Value| ws.send(Message::text(v.to_string()));
+    let (mut ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/"), Line::new(s))?;
+    ws.get_mut().wait = Some(Duration::from_millis(25));
+    let send = |ws: &mut WebSocket<Line>, v: Value| ws.send(Message::text(v.to_string()));
     send(&mut ws, json!({ "type": "command", "command": "get_state" }))?;
     let mut checked = Instant::now();
     loop {
@@ -285,7 +312,7 @@ pub fn converse(port: u16, rx: &Receiver<Value>, on: &impl Fn(Status), mut ended
             }
             Ok(Message::Close(_)) => return Ok(ended().unwrap_or("Soloist closed the connection".into())),
             Ok(_) => {}
-            Err(tungstenite::Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(tungstenite::Error::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
             Err(e) => return ended().map(Ok).unwrap_or(Err(e.into())),
         }
         if checked.elapsed() > Duration::from_secs(1) {
@@ -375,7 +402,10 @@ pub fn hear(v: &Value) -> Vec<Heard> {
         "options_changed" => options(&v["options"], &mut o),
         "context_changed" => o.extend(v["context"]["uri"].as_str().map(|u| Heard::Context(u.into()))),
         "error" => o.extend(v["message"].as_str().map(|m| Heard::Refused(m.into()))),
-        "queue_changed" => o.push(Heard::Queue(v["upcoming"].as_array().into_iter().flatten().filter_map(|q| track(&q["item"])).collect())),
+        "queue_changed" => {
+            let up = || v["upcoming"].as_array().into_iter().flatten().filter_map(|q| track(&q["item"]).map(|t| (t, q["source"] == "queue")));
+            o.push(Heard::Queue(up().map(|q| q.0).collect(), up().take_while(|q| q.1).count()));
+        }
         _ => {}
     }
     o

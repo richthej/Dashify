@@ -119,6 +119,8 @@ pub struct Ui {
     // Remembered so things can animate out after their state is gone.
     pub last_sel: Rect,
     pub last_pop: Option<crate::app::Pop>,
+    /// Where the open popover is, so messages keep clear of it.
+    pub pop_at: Rect,
     pub last_toast: String,
     /// Content heights measured last frame, for pages too varied to compute up front.
     pub heights: HashMap<String, f32>,

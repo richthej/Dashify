@@ -10,6 +10,7 @@ mod media;
 mod model;
 mod palette;
 mod prelude;
+mod run;
 mod spotify;
 #[cfg(test)]
 mod tests;
@@ -356,7 +357,7 @@ fn shot(a: &Args, path: &str) -> Result<()> {
         if a.has("--rekey") { s.app.act(Act::AskSoloKey(true)) }
         s.app.devices = (0..a.num("--devices", 0.0) as usize).map(|i| model::Device { id: i.to_string(), name: format!("Speaker {}", i + 1), kind: "Speaker".into(), active: i == 0, ..Default::default() }).collect();
         match a.get("--pop") { Some("viz") => s.app.act(Act::Open(Pop::Viz)), Some("queue") => s.app.act(Act::Open(Pop::Queue)), Some("devices") => s.app.act(Act::Open(Pop::Devices)),
-            Some("menu") => s.app.act(Act::Open(Pop::Menu(Box::new(demo::track(3)), (600.0, 400.0)))), _ => {} }
+            Some("menu") => s.app.act(Act::Open(Pop::Menu(Box::new(app::Menu { t: demo::track(3), at: (600.0, 400.0), page: app::Sheet::All, queue: None })))), Some("add") => s.app.act(Act::Open(Pop::AddTo(Box::new(demo::track(3)), (600.0, 200.0)))), _ => {} }
         if a.has("--paused") { s.app.act(Act::Toggle) }
     }
     s.l.steps = a.has("--steps");
@@ -472,6 +473,7 @@ fn run(a: &Args) -> Result<()> {
         if !win::zoomed() && !win::is_full() { s.app.cfg.size = ((size.0 as f32 / scale) as i32, (size.1 as f32 / scale) as i32) }
         s.app.cfg.save();
     }
+    s.app.leave();
     // The tick closure keeps the shell alive past this point, so let go of the window's resources here.
     s.media = None;
     s.capture = None;

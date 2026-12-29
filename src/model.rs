@@ -87,7 +87,8 @@ pub enum Heard {
     Volume(u8),
     Shuffle(bool),
     Repeat(Repeat),
-    Queue(Vec<Track>),
+    /// What Spotify plays next, and how many of those somebody added to its queue.
+    Queue(Vec<Track>, usize),
     Quality(String),
     Context(String),
     Device { name: String, active: bool, ready: bool },

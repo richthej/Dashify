@@ -1,6 +1,6 @@
 [package]
 name = "dashify"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 description = "A lightweight native Windows client for Spotify with a refractive glass interface"
@@ -35,6 +35,7 @@ features = [
     "Win32_Media_Audio",
     "Win32_Media_KernelStreaming",
     "Win32_Media_Multimedia",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",

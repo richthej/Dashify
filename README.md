@@ -103,6 +103,17 @@ Choose **Edit** on Home. Drag blocks to reorder them, set each to **Half**, **Wi
 
 Spotify doesn't tell apps what genre a song is, so Dashify carries a table of about 48,000 artists made from [Wikidata](https://www.wikidata.org) (public domain). Genres are looked up on your PC and nothing is sent anywhere. They describe the artist, not the single song, and artists missing from the table are under **Other**. `python tools/genres.py` rebuilds the table.
 
+## Playlists and the queue
+
+- **Add to a playlist:** press **+** on any song, in the queue or in the player bar, or right-click it. Pick a playlist, or type a name to make a new, private one. A check marks playlists that already have the song.
+- **Remove from a playlist:** press a checked playlist in that same list, or right-click the song on the playlist's page. **Undo** puts it back where it was. If a song is in a playlist more than once, all copies go.
+- **Permission:** if you signed in with version 0.1.0, Dashify asks Spotify for permission the first time you use this.
+- **Queue:** press Q to see and scroll everything that comes next. Click a song to skip to it, or press its **↑** to play it next. To take a song out, right-click it and choose **Remove from queue**.
+- **Song menu:** press **…** on any song or in the player bar, or right-click the song. It has playlists, Liked Songs, the queue, the artist, the album and sharing. Spotify doesn't let other apps use song radio, credits or Jam, so **Open in Spotify** takes you to the song there.
+- **Shuffle:** Liked Songs and genres shuffle every song you have, not only the ones loaded so far. For albums and playlists, Spotify does the shuffling and tells apps only the next songs, so the queue shows fewer.
+
+Spotify can't reorder its own queue for other apps. Dashify keeps the songs you move up and hands each one over shortly before its turn, so it has to stay open. Songs added from another Spotify app play before them. In an album or playlist, a song you moved up or took out is skipped when Spotify reaches its old place, which you may hear for a moment.
+
 ## Keys
 
 | Key | Does |
